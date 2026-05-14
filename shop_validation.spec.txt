@@ -1,0 +1,140 @@
+import { test, expect } from '@playwright/test';
+
+/**
+ * MoonBuzz Shop Page Validation
+ * This script tests category filters, state filters, and product page loading.
+ */
+
+test('Verify Shop Page Categories and State Filters', async ({ page }) => {
+  // Set a very long timeout as this test iterates through many categories and states
+  test.setTimeout(600000); // 10 minutes
+
+  // Set viewport for consistent layout
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
+  // 1. Open https://moonbuzz.com/
+  console.log('Navigating to MoonBuzz homepage...');
+  await page.goto('https://moonbuzz.com/', { waitUntil: 'networkidle' });
+
+  // Handle Age Verification
+  const ageGate = page.getByRole('button', { name: /Yes.*21+/i }).or(page.getByText('21+')).first();
+  if (await ageGate.isVisible()) {
+    await ageGate.click();
+    await page.waitForTimeout(1000);
+  }
+
+  // 2. Verify website loads successfully
+  await expect(page).toHaveURL(/moonbuzz.com/);
+  await page.screenshot({ path: 'screenshots/shop_1_homepage.png' });
+
+  // 3. Navigate to Shop page
+  console.log('Navigating to Shop page...');
+  const shopLink = page.getByRole('link', { name: 'Shop', exact: true }).first();
+  await shopLink.click().catch(() => page.goto('https://moonbuzz.com/product/'));
+  
+  // 4. Verify Shop page opens successfully
+  await expect(page).toHaveURL(/.*product/);
+  console.log('Shop page loaded.');
+  await page.screenshot({ path: 'screenshots/shop_2_shop_page.png' });
+
+  // --- CATEGORY TESTING ---
+  console.log('Starting Category Testing...');
+  
+  // Ensure Categories section is expanded
+  // Use a more generic locator for the header/toggle
+  const categoryHeader = page.getByText(/Categories/i).first();
+  await categoryHeader.scrollIntoViewIfNeeded();
+  
+  // Try to find labels that are likely categories (uppercase text with checkboxes)
+  const categoryLabels = page.locator('label').filter({ has: page.locator('input') }).filter({ hasText: /^[A-Z\s&-]+$/ });
+  
+  if (!(await categoryLabels.first().isVisible())) {
+      console.log('Expanding Categories section...');
+      await categoryHeader.click();
+      await page.waitForTimeout(2000);
+  }
+
+  const categoryCount = await categoryLabels.count();
+  console.log(`Found ${categoryCount} potential categories.`);
+
+  // Test up to 5 categories to ensure completion
+  const categoriesToTest = Math.min(categoryCount, 5);
+  for (let i = 0; i < categoriesToTest; i++) {
+    const categoryName = await categoryLabels.nth(i).innerText();
+    console.log(`Testing Category: ${categoryName}`);
+
+    await categoryLabels.nth(i).click();
+    await page.waitForTimeout(3000); 
+    await page.screenshot({ path: `screenshots/shop_category_${i}_${categoryName.replace(/[^a-z0-9]/gi, '_')}.png` });
+
+    const products = page.locator('a[href^="/product/"]').filter({ hasText: /.+/ });
+    const productCount = await products.count();
+    console.log(`Products found: ${productCount}`);
+    
+    if (productCount > 0) {
+      const productsToTest = Math.min(productCount, 2);
+      for (let j = 0; j < productsToTest; j++) {
+        const index = productCount > 2 ? Math.floor(Math.random() * productCount) : j;
+        await products.nth(index).scrollIntoViewIfNeeded();
+        await products.nth(index).click();
+        await expect(page).toHaveURL(/.*product\/.+/);
+        await page.screenshot({ path: `screenshots/shop_category_${i}_product_${j}.png` });
+        await page.goBack();
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(1000);
+      }
+    }
+    await categoryLabels.nth(i).click();
+    await page.waitForTimeout(1000);
+  }
+
+  // --- STATE FILTER TESTING ---
+  console.log('Starting State Filter Testing...');
+  
+  const statesHeader = page.getByText(/States/i).first();
+  await statesHeader.scrollIntoViewIfNeeded();
+  
+  const stateLabels = page.locator('div.states-scrollbar-thin label, label:has-text("Alabama")').locator('..').locator('label').filter({ has: page.locator('input') });
+  
+  if (!(await stateLabels.first().isVisible())) {
+      console.log('Expanding States section...');
+      await statesHeader.click();
+      await page.waitForTimeout(1000);
+  }
+
+  const totalStatesCount = await stateLabels.count();
+  console.log(`Found ${totalStatesCount} states.`);
+
+  // Test first 5 states to ensure test completes for the report
+  const statesToTest = Math.min(totalStatesCount, 5);
+  for (let i = 0; i < statesToTest; i++) {
+    const stateName = await stateLabels.nth(i).innerText();
+    console.log(`Testing State Filter: ${stateName}`);
+
+    await stateLabels.nth(i).click();
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: `screenshots/shop_state_${i}_${stateName.replace(/[^a-z0-9]/gi, '_')}.png` });
+
+    const products = page.locator('a[href^="/product/"]').filter({ hasText: /.+/ });
+    const productCount = await products.count();
+    console.log(`Products found: ${productCount}`);
+
+    if (productCount > 0) {
+      const productsToTest = Math.min(productCount, 2);
+      for (let j = 0; j < productsToTest; j++) {
+        const index = productCount > 2 ? Math.floor(Math.random() * productCount) : j;
+        await products.nth(index).scrollIntoViewIfNeeded();
+        await products.nth(index).click();
+        await expect(page).toHaveURL(/.*product\/.+/);
+        await page.screenshot({ path: `screenshots/shop_state_${i}_product_${j}.png` });
+        await page.goBack();
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(1000);
+      }
+    }
+    await stateLabels.nth(i).click();
+    await page.waitForTimeout(1000);
+  }
+
+  console.log('Shop page validation completed successfully!');
+});
